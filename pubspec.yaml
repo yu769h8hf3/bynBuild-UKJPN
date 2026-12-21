@@ -1,0 +1,16 @@
+name: lingomaster
+description: Offline bilingual English and Japanese learning app (N5 to N1) with Arabic UI.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.5
+  flutter_tts: ^4.2.0
+
+flutter:
+  uses-material-design: true

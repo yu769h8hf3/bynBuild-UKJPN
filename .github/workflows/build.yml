@@ -1,0 +1,117 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        run: |
+          flutter create --platforms=android --org com.lingualearn --project-name lingomaster .
+          rm -rf test
+
+      - name: Configure Android permissions, Kotlin, and SDK versions
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          import re
+
+          # 1. AndroidManifest.xml: INTERNET, TTS queries, Arabic app label
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest_path.read_text(encoding="utf-8")
+
+          if "android.permission.INTERNET" not in content:
+              content = content.replace(
+                  "<application",
+                  '    <uses-permission android:name="android.permission.INTERNET"/>\n    <application',
+                  1,
+              )
+
+          if "android.intent.action.TTS_SERVICE" not in content:
+              tts_query = (
+                  "        <intent>\n"
+                  '            <action android:name="android.intent.action.TTS_SERVICE" />\n'
+                  "        </intent>\n"
+              )
+              if "</queries>" in content:
+                  content = content.replace("</queries>", tts_query + "    </queries>", 1)
+              else:
+                  content = content.replace(
+                      "<application",
+                      f"    <queries>\n{tts_query}    </queries>\n    <application",
+                      1,
+                  )
+
+          content = re.sub(
+              r'android:label="[^"]*"',
+              'android:label="إتقان اللغات"',
+              content,
+              count=1,
+          )
+          manifest_path.write_text(content, encoding="utf-8")
+
+          # 2. Upgrade Kotlin version in settings.gradle(.kts) and build.gradle(.kts)
+          for settings_name in ["android/settings.gradle", "android/settings.gradle.kts"]:
+              p = Path(settings_name)
+              if p.exists():
+                  s = p.read_text(encoding="utf-8")
+                  s = re.sub(
+                      r'(id\s*[\(]?\s*["\']org\.jetbrains\.kotlin\.android["\']\s*[\)]?\s*version\s+["\'])[^"\']+(["\'])',
+                      r'\g<1>2.1.0\g<2>',
+                      s,
+                  )
+                  p.write_text(s, encoding="utf-8")
+
+          for build_name in ["android/build.gradle", "android/build.gradle.kts"]:
+              p = Path(build_name)
+              if p.exists():
+                  b = p.read_text(encoding="utf-8")
+                  b = re.sub(
+                      r"(ext\.kotlin_version\s*=\s*['\"])[^'\"]+(['\"])",
+                      r"\g<1>2.1.0\g<2>",
+                      b,
+                  )
+                  p.write_text(b, encoding="utf-8")
+
+          # 3. Ensure compileSdk >= 35 and minSdk >= 21 in app/build.gradle(.kts)
+          for app_gradle in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+              p = Path(app_gradle)
+              if p.exists():
+                  g = p.read_text(encoding="utf-8")
+                  g = re.sub(r'compileSdk\s*=?\s*flutter\.compileSdkVersion', 'compileSdk = 35', g)
+                  g = re.sub(r'minSdk\s*=?\s*flutter\.minSdkVersion', 'minSdk = 21', g)
+                  p.write_text(g, encoding="utf-8")
+          EOF
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lingomaster-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
